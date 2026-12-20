@@ -606,12 +606,14 @@ table.ytab td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--lin
     <label>Objet<input id="sSubject"></label>
     <label>Message<textarea id="sBody" rows="8"></textarea></label>
     <div class="gm" id="gmBox">
-      <button class="btn orange" id="sGmail" style="width:100%;padding:14px;font-size:16px">📧 Préparer le mail dans Gmail (PDF joint)</button>
-      <button class="btn navy" id="sWa" style="width:100%;padding:14px;font-size:16px">💬 Envoyer par WhatsApp</button>
+      <button class="btn orange" id="sGmailSend" style="width:100%;padding:14px;font-size:16px">📧 Envoyer au client</button>
       <div class="gmstat" id="gmStat"></div>
     </div>
+    <div hidden>
+      <button class="btn" id="sGmail">📧 Préparer le mail dans Gmail (PDF joint)</button>
+      <button class="btn" id="sWa">💬 Envoyer par WhatsApp</button>
+    </div>
     <div hidden id="altBox">
-      <button class="btn orange" id="sGmailSend">📧 Envoyer au client maintenant (PDF joint)</button>
       <button class="btn" id="sShare" hidden>📤 Ouvrir dans mon appli Mail avec le PDF</button>
       <p class="hint" id="gmOther">Autre méthode :</p>
       <div class="step"><div class="n">1</div><div class="c">
@@ -1250,11 +1252,34 @@ $('#sShare').onclick=async()=>{
 };
 $('#sGmailSend').onclick=()=>gmailGo(true);
 $('#sGmail').onclick=()=>gmailGo(false);
+const APP_SCRIPT_URL="https://script.google.com/macros/s/AKfycbzYl7y9Y6KQdLrSS8xvVYgxOMoYXox0lzluP3nwctsNWH6O4prswbxtexrL0FER_R1odQ/exec";
+async function scriptSend(btn,st,to,old){
+  const q=cur();
+  try{
+    btn.textContent='Préparation du PDF…';
+    const blob=await mailPdf(), b64=await blobToB64(blob);
+    btn.textContent='Envoi en cours…';
+    const r=await fetch(APP_SCRIPT_URL,{method:'POST',body:JSON.stringify({type:'devis-envoi',to,subject:$('#sSubject').value,body:$('#sBody').value,pdf:b64,pdfName:docFileName(q),number:q.number}),redirect:'follow'});
+    const j=await r.json(); if(!j||!j.ok) throw {code:(j&&j.error)||'script'};
+    markSent(q,to); st.style.color='#1D8A45';
+    st.innerHTML=`✓ ${isInv(q)?'Facture envoyée':'Devis envoyé'} à <b>${esc(to)}</b> avec le PDF joint. Une copie est dans la boîte de l'entreprise.`;
+    toast(isInv(q)?'Facture envoyée':'Devis envoyé');
+  }catch(err){
+    const c=err&&err.code; st.style.color='#B3261E';
+    st.textContent=c==='email_invalide'?"L'adresse e-mail du client n'est pas valide."
+      :c==='limite_atteinte'?"La limite d'envois du jour est atteinte. Utilise l'autre méthode ci-dessous."
+      :(err&&err.message==='lib')?"Le PDF n'a pas pu être créé ici."
+      :"L'envoi n'a pas fonctionné. Vérifie ta connexion et réessaie, ou utilise l'autre méthode ci-dessous.";
+    console.error('envoi',err); const ab=$('#altBox'); if(ab) ab.hidden=false;
+  }
+  btn.disabled=false; btn.textContent=old;
+}
 async function gmailGo(send){
   const btn=send?$('#sGmailSend'):$('#sGmail'), st=$('#gmStat'), to=$('#sTo').value.trim();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)){ st.style.color='#B3261E'; st.textContent='Indique une adresse e-mail valide pour le client.'; $('#sTo').focus(); return; }
   const old=btn.textContent; btn.disabled=true; btn.textContent='Préparation du PDF…'; st.style.color='var(--muted)'; st.textContent='';
   try{
+    if(!(window.claude&&typeof window.claude.use==='function')){ await scriptSend(btn,st,to,old); return; }
     let mcp=await getMcp();
     if(!mcp){ mcpP=null; mcp=await getMcp(); }
     if(!mcp){
@@ -1287,7 +1312,7 @@ async function gmailGo(send){
       :c==='not_granted'||c==='not_in_manifest'?'Autorisation Gmail refusée. Réessaie et accepte la demande.'
       :c==='too_big'?'Le PDF est trop lourd pour ce mode d\'envoi. Utilise l\'autre méthode ci-dessous.'
       :c==='lib'||(err&&err.message==='lib')?'Le PDF n\'a pas pu être créé ici.':`L'envoi n'a pas fonctionné${c?' (code : '+c+')':''}. Réessaie ou utilise l'autre méthode ci-dessous.`;
-    console.error('gmail',err);
+    console.error('gmail',err); { const ab=$('#altBox'); if(ab) ab.hidden=false; }
   }
   btn.disabled=false; btn.textContent=old;
 }
@@ -1832,13 +1857,6 @@ refresh(); saveLocal();
 switchMain(state.main||'clients');
 setTimeout(()=>{ if(!cloudOn) migrateQuoteClients(); },11000);
 
-/* ---------- Mode appli autonome (hors Claude) ---------- */
-if(!(window.claude&&typeof window.claude.use==='function')){
-  const g=$('#sGmail'); if(g) g.style.display='none';
-  const b=$('#altBox'); if(b) b.hidden=false;
-  const gs=$('#sGmailSend'); if(gs) gs.style.display='none';
-  const go=$('#gmOther'); if(go) go.textContent='Envoyer le devis :';
-}
 </script>
 </body>
 </html>
