@@ -1269,7 +1269,7 @@ async function scriptSend(btn,st,to,old){
     st.textContent=c==='email_invalide'?"L'adresse e-mail du client n'est pas valide."
       :c==='limite_atteinte'?"La limite d'envois du jour est atteinte. Utilise l'autre méthode ci-dessous."
       :(err&&err.message==='lib')?"Le PDF n'a pas pu être créé ici."
-      :"L'envoi n'a pas fonctionné. Vérifie ta connexion et réessaie, ou utilise l'autre méthode ci-dessous.";
+      :"L'envoi n'a pas fonctionné (code : "+String(c||(err&&err.message)||'inconnu')+"). Réessaie, ou utilise l'autre méthode ci-dessous.";
     console.error('envoi',err); const ab=$('#altBox'); if(ab) ab.hidden=false;
   }
   btn.disabled=false; btn.textContent=old;
