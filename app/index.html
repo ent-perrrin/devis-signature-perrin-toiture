@@ -1937,5 +1937,22 @@ switchMain(state.main||'clients');
 setTimeout(()=>{ if(!cloudOn) migrateQuoteClients(); },11000);
 
 </script>
+<script>
+/* Mise à jour automatique : au lancement et au retour sur l'appli, on compare avec version.json */
+(function(){
+  var APP_V='2026-12-22-photos';
+  function check(){
+    try{
+      fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+        if(!j||!j.v||j.v===APP_V) return;
+        var k='maj-'+j.v; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1');
+        location.replace(location.pathname+'?v='+encodeURIComponent(j.v));
+      }).catch(function(){});
+    }catch(e){}
+  }
+  check();
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) check(); });
+})();
+</script>
 </body>
 </html>
