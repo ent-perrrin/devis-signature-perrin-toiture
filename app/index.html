@@ -163,6 +163,21 @@ table.lines td.desc small{display:block;color:#5D6B80;font-size:12px;white-space
 .sigpad .ph{position:absolute;left:0;right:0;bottom:22px;text-align:center;color:#9AA6B6;font-size:14px;pointer-events:none}
 .sigpad .ln{position:absolute;left:18px;right:18px;bottom:48px;border-bottom:1.5px solid #D6DEE9;pointer-events:none}
 .sigrecap{background:var(--orange-soft);border-radius:10px;padding:10px 12px;font-size:14.5px}
+.plist{display:grid;gap:10px}
+.pitem{display:grid;grid-template-columns:84px 1fr auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--panel)}
+.pitem img{width:84px;height:64px;object-fit:cover;border-radius:6px;display:block;background:#eee}
+.pitem input{width:100%;min-width:0}
+.pitem button{border:1px solid #E6B4B0;color:#B3261E;background:transparent;border-radius:8px;padding:6px 9px;cursor:pointer;font-weight:700}
+.annex-page{position:relative;background:#fff;color:#1A2740;overflow:hidden}
+.annex-page .p-topbar{margin:0}
+.paper .annex-page{border-top:2px dashed #C9D2E0;margin-top:18px}
+.paper.pdf .annex-page{height:1122px;border-top:0;margin-top:0}
+.an-in{padding:26px 44px 30px}
+.an-h{font-weight:700;font-size:15px;color:#14181F;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #2A56B0}
+.an-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.an-grid figure{margin:0}
+.an-grid img{width:100%;height:330px;object-fit:contain;background:#F1F3F7;border-radius:4px;display:block}
+.an-grid figcaption{font-size:12px;color:#4A5870;margin-top:5px;line-height:1.35;white-space:pre-line}
 .p-cancel{margin-top:18px;font-size:7.5px;line-height:1.35;color:#7A869A}
 .p-cancel b{color:#4A5870}
 .p-legal{margin-top:16px;font-size:10.5px;color:#6B778A;text-align:center;border-top:2px solid #14181F;padding-top:9px}
@@ -538,6 +553,14 @@ table.ytab td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--lin
         <label class="check" id="wrapSign"><input type="checkbox" data-q="signature"> Afficher la zone « Bon pour accord »</label>
       </div>
     </details>
+    <details class="sec" id="secPhotos">
+      <summary><span class="ico">📷</span>Photos <span id="photoCount" style="font-weight:500;opacity:.7"></span></summary>
+      <div class="body">
+        <div style="font-size:12.5px;opacity:.75">Les photos s'ajoutent à la fin du devis (dans le PDF et dans le mail). La légende est facultative : tu l'écris si tu veux, sinon tu la laisses vide.</div>
+        <div id="photoList" class="plist"></div>
+        <label class="btn" style="cursor:pointer;justify-self:start">📷 Ajouter des photos<input type="file" id="photoInput" accept="image/*" multiple hidden></label>
+      </div>
+    </details>
     <div class="signbox" id="signBox"></div>
     <div class="convert" id="convertBox"></div>
     <button class="btn" id="btnDelete" style="justify-self:start;color:#B3261E;border-color:#E6B4B0">🗑 Supprimer</button>
@@ -713,8 +736,8 @@ if(!state.v4){
 }
 if(!state.v5){ if(state.company.cancel===OLD_CANCEL) state.company.cancel=CANCEL_TXT; state.quotes.forEach(q=>{q.type=q.type||'devis';}); state.invSeq=state.invSeq||1; state.v5=true; }
 try{const s=JSON.parse(localStorage.getItem('fiches-contact-client-settings-v1')||'null'); if(s&&!state.oldSet){ if(s.tel&&!state.company.phone) state.company.phone=s.tel; if(s.email&&!state.company.email) state.company.email=s.email; state.oldSet=true; }}catch(e){}
-function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
-function save(){saveLocal(); scheduleFlush();}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(state));return true;}catch(e){return false;}}
+function save(){ if(!saveLocal()) toast('Mémoire du téléphone pleine : supprime des photos ou d\'anciens devis'); scheduleFlush();}
 
 /* Numérotation remise à 001 chaque année (les devis et factures de l'année précédente gardent leur numéro) */
 function ensureYear(){
@@ -759,6 +782,7 @@ function totals(q){
 
 /* ---------- Form binding ---------- */
 function bindFields(){
+  try{renderPhotos();}catch(e){}
   const c=state.company, q=cur();
   $$('[data-c]').forEach(el=>{const k=el.dataset.c; if(el.type==='checkbox') el.checked=!!c[k]; else el.value=c[k]??'';});
   $$('[data-q]').forEach(el=>{const k=el.dataset.q; if(el.type==='checkbox') el.checked=!!q[k]; else el.value=q[k]??'';});
@@ -900,7 +924,53 @@ function paperHTML(q){
     <div class="p-legal"><strong>${inv?'':`Devis valable ${+q.validity||15} jours à compter de sa date d'émission. `}${noVat?'TVA non applicable, art. 293 B du CGI.':''}</strong><br>${[c.name,c.siret&&('SIRET '+c.siret)].filter(Boolean).map(esc).join(' – ')}${c.footer?'<br>'+esc(c.footer).replace(/\n/g,'<br>'):''}</div>
     </div>`;
 }
-function renderPreview(){$('#paper').innerHTML=paperHTML(cur());}
+function renderPreview(){$('#paper').innerHTML=paperHTML(cur())+annexHTML(cur()).join('');}
+/* ---------- Photos ---------- */
+const MAX_PHOTOS=12;
+function annexHTML(q){
+  const ph=(q&&q.photos)||[]; if(!ph.length) return [];
+  const inv=isInv(q), pages=[];
+  for(let i=0;i<ph.length;i+=4) pages.push(ph.slice(i,i+4));
+  return pages.map((pg,n)=>`<section class="annex-page"><div class="p-topbar"></div><div class="an-in"><div class="an-h">Photos${pages.length>1?` (${n+1}/${pages.length})`:''} – ${inv?'Facture':'Devis'} ${esc(q.number)}${q.clientName?' – '+esc(q.clientName):''}</div><div class="an-grid">${pg.map(p=>`<figure><img src="${p.img}" alt="">${(p.cap||'').trim()?`<figcaption>${esc(p.cap.trim())}</figcaption>`:''}</figure>`).join('')}</div></div></section>`);
+}
+function photoCompress(file){
+  return new Promise((res,rej)=>{
+    const u=URL.createObjectURL(file), im=new Image();
+    im.onload=()=>{
+      const M=1000; let w=im.naturalWidth,h=im.naturalHeight; const r=Math.min(1,M/Math.max(w,h)); w=Math.max(1,Math.round(w*r)); h=Math.max(1,Math.round(h*r));
+      const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,w,h); x.drawImage(im,0,0,w,h);
+      URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg',0.72));
+    };
+    im.onerror=()=>{URL.revokeObjectURL(u); rej(new Error('img'));};
+    im.src=u;
+  });
+}
+function renderPhotos(){
+  const q=cur(), ph=q.photos||[], box=$('#photoList'); if(!box) return;
+  $('#photoCount').textContent=ph.length?`(${ph.length})`:'';
+  box.innerHTML=ph.map((p,i)=>`<div class="pitem" data-i="${i}"><img src="${p.img}" alt=""><input type="text" placeholder="Légende (facultatif)" value="${esc(p.cap||'')}" maxlength="140"><button type="button" aria-label="Supprimer la photo">✕</button></div>`).join('');
+  box.querySelectorAll('.pitem').forEach(el=>{
+    const i=+el.dataset.i;
+    el.querySelector('input').oninput=e=>{ const q=cur(); q.photos[i].cap=e.target.value; q.updated=Date.now(); save(); renderPreview(); };
+    el.querySelector('button').onclick=()=>{ const q=cur(); q.photos.splice(i,1); q.updated=Date.now(); save(); renderPhotos(); renderPreview(); toast('Photo supprimée'); };
+  });
+}
+$('#photoInput').onchange=async e=>{
+  const files=[...e.target.files]; e.target.value=''; if(!files.length) return;
+  const q=cur(); q.photos=q.photos||[]; let added=0, full=false;
+  for(const f of files){
+    if(q.photos.length>=MAX_PHOTOS){ toast('Maximum '+MAX_PHOTOS+' photos par devis'); break; }
+    try{
+      const img=await photoCompress(f);
+      q.photos.push({id:uid(),img,cap:''});
+      if(!saveLocal()){ q.photos.pop(); full=true; break; }
+      added++;
+    }catch(err){ toast('Une photo n\'a pas pu être lue'); }
+  }
+  q.updated=Date.now(); save(); renderPhotos(); renderPreview();
+  if(full) toast('Mémoire du téléphone pleine : supprime des photos ou d\'anciens devis');
+  else if(added) toast(added>1?added+' photos ajoutées':'Photo ajoutée');
+};
 
 function renderBanner(){
   const n=state.quotes.length, acc=state.quotes.filter(q=>q.status==='Accepté'), wait=state.quotes.filter(q=>q.status==='Envoyé');
@@ -1083,6 +1153,15 @@ async function makePdfBlob(o){
     const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,h); x.drawImage(canvas,0,y,canvas.width,h,0,0,canvas.width,h);
     if(!first) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg',QU),'JPEG',0,0,210,h/pxPerMm);
   }
+  const annex=annexHTML(cur());
+  for(const pg of annex){
+    host.innerHTML=`<article class="paper pdf">${pg}</article>`;
+    const pe=host.firstElementChild;
+    await Promise.all([...pe.querySelectorAll('img')].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r;})));
+    const pc=await html2canvas(pe,{scale:SC,backgroundColor:'#ffffff',logging:false});
+    pdf.addPage(); pdf.addImage(pc.toDataURL('image/jpeg',QU),'JPEG',0,0,210,297);
+  }
+  host.innerHTML='';
   return pdf.output('blob');
 }
 function pdfName(){const q=cur(); return `${isInv(q)?'Facture':'Devis'} ${q.number}${q.clientName?' - '+q.clientName:''}.pdf`.replace(/[\\/:*?"<>|]/g,'');}
@@ -1233,7 +1312,7 @@ $('#btnSend').onclick=()=>{buildMail(); $('#gmStat').innerHTML=''; openD('#sendD
 const blobToB64=b=>new Promise((res,rej)=>{const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]); r.onerror=rej; r.readAsDataURL(b);});
 async function mailPdf(){
   let blob=await makePdfBlob({scale:1.5,quality:0.72});
-  if(blob.size>700000) blob=await makePdfBlob({scale:1.1,quality:0.6});
+  if(blob.size>((cur().photos||[]).length?2500000:700000)) blob=await makePdfBlob({scale:1.1,quality:0.6});
   return blob;
 }
 const docFileName=q=>`${isInv(q)?'Facture':'Devis'}-${q.number}.pdf`.replace(/[^A-Za-z0-9._-]/g,'-');
